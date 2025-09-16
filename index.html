@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sınav Hazırlık Uygulaması</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .container {
+            max-width: 800px;
+            margin: 2rem auto;
+            padding: 2rem;
+            background-color: #ffffff;
+            border-radius: 1rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .correct {
+            background-color: #10b981; /* green-500 */
+            color: white;
+            animation: pulse-green 0.5s ease-in-out;
+        }
+        .incorrect {
+            background-color: #ef4444; /* red-500 */
+            color: white;
+            animation: pulse-red 0.5s ease-in-out;
+        }
+        @keyframes pulse-green {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.02); }
+            100% { transform: scale(1); }
+        }
+        @keyframes pulse-red {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.02); }
+            100% { transform: scale(1); }
+        }
+        .loading-spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="p-4">
+
+<div class="container">
+    <h1 class="text-3xl font-bold text-center mb-6 text-gray-800">Sınav Hazırlık Asistanı</h1>
+    <p class="text-center text-gray-600 mb-8">PDF notlarınızı yükleyin ve yapay zekanın sizin için çoktan seçmeli sorular hazırlamasını sağlayın.</p>
+
+    <div class="mb-6 space-y-4">
+        <label for="file-input" class="block text-sm font-medium text-gray-700">1. Notlarınızı PDF olarak yükleyin:</label>
+        <div class="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-md cursor-pointer">
+            <input id="file-input" type="file" accept=".pdf" class="sr-only">
+            <div class="text-center">
+                <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48" aria-hidden="true">
+                    <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <p class="mt-2 text-sm text-gray-600">
+                    <span class="font-medium text-indigo-600 hover:text-indigo-500">Dosya seçmek için tıklayın</span>
+                    <span id="file-name" class="block text-gray-500 truncate mt-1">veya sürükleyip bırakın</span>
+                </p>
+                <p class="text-xs text-gray-500 mt-1">PDF dosyaları desteklenmektedir.</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="mb-6">
+        <label for="question-count" class="block text-sm font-medium text-gray-700">2. Kaç soru oluşturulsun? (En fazla 10):</label>
+        <input type="number" id="question-count" value="5" min="1" max="10" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-3 py-2">
+    </div>
+
+    <div class="flex justify-center">
+        <button id="generate-button" class="inline-flex items-center px-6 py-3 border border-transparent text-base font-medium rounded-full shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-all duration-300 ease-in-out">
+            Soruları Oluştur
+        </button>
+    </div>
+
+    <div id="loading" class="hidden flex flex-col items-center justify-center mt-8">
+        <div class="loading-spinner"></div>
+        <p class="mt-4 text-center text-gray-600">Sorularınız hazırlanıyor... Lütfen bekleyin. Bu işlem biraz zaman alabilir.</p>
+    </div>
+
+    <div id="quiz-container" class="mt-10 space-y-8"></div>
+    <div id="error-message" class="mt-4 text-red-500 text-sm text-center"></div>
+
+</div>
+
+<script type="text/javascript">
+    const fileInput = document.getElementById('file-input');
+    const fileNameSpan = document.getElementById('file-name');
+    const questionCountInput = document.getElementById('question-count');
+    const generateButton = document.getElementById('generate-button');
+    const loadingDiv = document.getElementById('loading');
+    const quizContainer = document.getElementById('quiz-container');
+    const errorDiv = document.getElementById('error-message');
+    const pdfJsLib = window['pdfjs-dist/build/pdf'];
+    pdfJsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js`;
+
+    let pdfText = '';
+    const API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=";
+    const API_KEY = ""; // Canvas runtime tarafından sağlanacak
+
+    fileInput.addEventListener('change', async (event) => {
+        const file = event.target.files[0];
+        if (!file) {
+            fileNameSpan.textContent = 'veya sürükleyip bırakın';
+            return;
+        }
+        fileNameSpan.textContent = file.name;
+        loadingDiv.classList.remove('hidden');
+        generateButton.disabled = true;
+        errorDiv.textContent = '';
+        quizContainer.innerHTML = '';
+
+        try {
+            pdfText = await getPdfText(file);
+            if (pdfText.trim().length < 50) {
+                errorDiv.textContent = 'Yeterli metin bulunamadı. Lütfen daha detaylı bir PDF dosyası yükleyin.';
+                generateButton.disabled = false;
+                loadingDiv.classList.add('hidden');
+                return;
+            }
+            generateButton.disabled = false;
+        } catch (err) {
+            console.error(err);
+            errorDiv.textContent = 'PDF dosyası okunurken bir hata oluştu. Lütfen tekrar deneyin.';
+        } finally {
+            loadingDiv.classList.add('hidden');
+        }
+    });
+
+    async function getPdfText(file) {
+        const fileReader = new FileReader();
+        return new Promise((resolve, reject) => {
+            fileReader.onload = async () => {
+                const typedArray = new Uint8Array(fileReader.result);
+                const pdf = await pdfJsLib.getDocument(typedArray).promise;
+                let text = '';
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const content = await page.getTextContent();
+                    text += content.items.map(item => item.str).join(' ');
+                }
+                resolve(text);
+            };
+            fileReader.onerror = reject;
+            fileReader.readAsArrayBuffer(file);
+        });
+    }
+
+    generateButton.addEventListener('click', async () => {
+        if (!pdfText) {
+            errorDiv.textContent = 'Lütfen önce bir PDF dosyası yükleyin.';
+            return;
+        }
+        loadingDiv.classList.remove('hidden');
+        generateButton.disabled = true;
+        quizContainer.innerHTML = '';
+        errorDiv.textContent = '';
+
+        const questionCount = questionCountInput.value;
+        const prompt = `Aşağıdaki metinden ${questionCount} adet çoktan seçmeli soru oluştur. Her soru için 4 seçenek (A, B, C, D) ve doğru cevabın indexi (0'dan başlayarak) bir JSON formatında döndür. JSON yapısı şu şekilde olmalı:
+        {
+          "questions": [
+            {
+              "question": "Soru metni?",
+              "options": ["Seçenek A", "Seçenek B", "Seçenek C", "Seçenek D"],
+              "correctAnswerIndex": 0
+            }
+          ]
+        }
+        ---
+        Metin:
+        ${pdfText}
+        ---
+        `;
+
+        try {
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            questions: {
+                                type: "ARRAY",
+                                items: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        question: { type: "STRING" },
+                                        options: {
+                                            type: "ARRAY",
+                                            items: { type: "STRING" }
+                                        },
+                                        correctAnswerIndex: { type: "NUMBER" }
+                                    },
+                                    required: ["question", "options", "correctAnswerIndex"]
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                console.error("API Error:", errorData);
+                errorDiv.textContent = 'Sorular oluşturulurken bir hata oluştu. Lütfen tekrar deneyin.';
+                return;
+            }
+
+            const result = await response.json();
+            const jsonText = result.candidates[0].content.parts[0].text;
+            const parsedData = JSON.parse(jsonText);
+            
+            displayQuestions(parsedData.questions);
+        } catch (err) {
+            console.error("Fetch or Parse Error:", err);
+            errorDiv.textContent = 'Sorular oluşturulurken beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.';
+        } finally {
+            loadingDiv.classList.add('hidden');
+            generateButton.disabled = false;
+        }
+    });
+
+    function displayQuestions(questions) {
+        questions.forEach((q, index) => {
+            const questionElement = document.createElement('div');
+            questionElement.className = 'bg-gray-50 p-6 rounded-lg shadow-sm';
+            questionElement.innerHTML = `
+                <p class="font-bold text-lg text-gray-800 mb-4">Soru ${index + 1}: ${q.question}</p>
+                <div class="space-y-3">
+                    ${q.options.map((option, i) => `
+                        <button class="w-full text-left px-4 py-3 bg-white text-gray-700 rounded-md border border-gray-200 hover:bg-gray-100 transition-colors duration-200 ease-in-out option-button" data-question-index="${index}" data-option-index="${i}">
+                            ${String.fromCharCode(65 + i)}) ${option}
+                        </button>
+                    `).join('')}
+                </div>
+            `;
+            quizContainer.appendChild(questionElement);
+        });
+
+        document.querySelectorAll('.option-button').forEach(button => {
+            button.addEventListener('click', (event) => {
+                const clickedButton = event.target.closest('button');
+                const questionIndex = parseInt(clickedButton.dataset.questionIndex);
+                const optionIndex = parseInt(clickedButton.dataset.optionIndex);
+                
+                const questionData = questions[questionIndex];
+                const isCorrect = (optionIndex === questionData.correctAnswerIndex);
+
+                if (isCorrect) {
+                    clickedButton.classList.add('correct');
+                } else {
+                    clickedButton.classList.add('incorrect');
+                    const correctButton = document.querySelector(`button[data-question-index="${questionIndex}"][data-option-index="${questionData.correctAnswerIndex}"]`);
+                    if (correctButton) {
+                        correctButton.classList.add('correct');
+                    }
+                }
+                
+                const questionButtons = document.querySelectorAll(`button[data-question-index="${questionIndex}"]`);
+                questionButtons.forEach(btn => btn.disabled = true);
+            });
+        });
+    }
+
+</script>
+
+</body>
+</html>
